@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#123b35">
+<title>Shop Voice Assistant</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#172522;background:#f2f6f4}
+*{box-sizing:border-box}body{margin:0;padding:18px;max-width:760px;margin:auto}
+header{background:#123b35;color:white;padding:20px;border-radius:18px}
+h1{font-size:1.45rem;margin:0 0 6px}header p{margin:0;color:#d7e8e2}
+.card{background:white;border:1px solid #dce7e2;border-radius:16px;padding:16px;margin-top:14px}
+.status{font-weight:700;color:#176b45}.muted{color:#61716b;font-size:.92rem}
+button,select,input{font:inherit;border-radius:10px;padding:11px;border:1px solid #bdccc5}
+button{background:#123b35;color:white;border:0;font-weight:700;cursor:pointer}
+button.secondary{background:#e8f0ec;color:#123b35}
+button.stop{background:#9c2e2e}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+label{display:block;font-weight:650;margin:10px 0 5px}
+input{width:100%}.pricegrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#heard{font-size:1.1rem;min-height:2em;font-weight:650}
+#answer{font-size:1.15rem;font-weight:750;color:#145c3e;min-height:2.3em}
+small{display:block;color:#65736d;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+<h1>🔊 Shop Voice Assistant</h1>
+<p>English + Kiswahili · Prices in Kenyan shillings</p>
+</header>
+
+<section class="card">
+<div id="status" class="status">● Not listening</div>
+<p class="muted">Keep this page open and the screen awake while using this first test version.</p>
+<div class="row">
+<button id="start">Start listening</button>
+<button id="stop" class="stop">Pause</button>
+</div>
+<label for="language">Listening language</label>
+<select id="language">
+<option value="en-KE">English (Kenya)</option>
+<option value="sw-KE">Kiswahili (Kenya)</option>
+</select>
+<label for="volume">Announcement volume (phone media volume)</label>
+<p class="muted">Use your phone's volume buttons to make announcements louder.</p>
+</section>
+
+<section class="card">
+<strong>What the phone heard</strong>
+<div id="heard">Waiting for a customer…</div>
+<strong>Announcement</strong>
+<div id="answer">Ready.</div>
+<small>If it hears the wrong item, pause it and check the price list below.</small>
+</section>
+
+<section class="card">
+<h2 style="margin-top:0">Your price list</h2>
+<p class="muted">You can change these prices whenever they change. Leave unknown prices blank.</p>
+<div class="pricegrid">
+<div><label>Cooking oil ¼ litre (KSh)</label><input id="oilquarter" type="number" value="65"></div>
+<div><label>Cooking oil ½ litre (KSh)</label><input id="oilhalf" type="number" value="140"></div>
+<div><label>Cooking oil 1 litre (KSh)</label><input id="oillitre" type="number" value="280"></div>
+<div><label>Salt (KSh)</label><input id="salt" type="number" value="15"></div>
+<div><label>Soap (KSh)</label><input id="soap" type="number" value="10"></div>
+<div><label>Sugar (KSh)</label><input id="sugar" type="number" placeholder="Enter price"></div>
+<div><label>Rice (KSh)</label><input id="rice" type="number" placeholder="Enter price"></div>
+<div><label>Flour (KSh)</label><input id="flour" type="number" placeholder="Enter price"></div>
+</div>
+<button class="secondary" id="save" style="margin-top:12px">Use these prices</button>
+</section>
+
+<section class="card">
+<strong>Try saying</strong>
+<ul>
+<li>“How much is cooking oil, half a litre?”</li>
+<li>“Bei ya mafuta robo ni ngapi?”</li>
+<li>“How much is salt?”</li>
+<li>“Bei ya sabuni?”</li>
+</ul>
+<small>Speech recognition needs microphone permission and may need internet. This is a prototype, not a certified point-of-sale system.</small>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+let recognition=null, active=false, prices={};
+function loadPrices(){
+ prices={
+ oilquarter:$('oilquarter').value, oilhalf:$('oilhalf').value,
+ oillitre:$('oillitre').value, salt:$('salt').value,
+ soap:$('soap').value, sugar:$('sugar').value,
+ rice:$('rice').value, flour:$('flour').value
+ };
+}
+function speak(text){
+ $('answer').textContent=text;
+ if(!('speechSynthesis' in window)) return;
+ speechSynthesis.cancel();
+ const u=new SpeechSynthesisUtterance(text);
+ u.lang='en-KE'; u.rate=.92; u.pitch=1.05;
+ const voices=speechSynthesis.getVoices();
+ const female=voices.find(v=>/female|woman|zira|samantha|victoria|karen|moira/i.test(v.name));
+ if(female) u.voice=female;
+ speechSynthesis.speak(u);
+}
+function clean(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}\s¼½]/gu,' ').replace(/\s+/g,' ').trim();}
+function priceReply(raw){
+ const t=clean(raw);
+ const has=(...words)=>words.some(w=>t.includes(w));
+ if(has('mafuta','cooking oil','oil')){
+   let key=null, size='';
+   if(has('robo','quarter','one quarter','¼')){key='oilquarter';size='quarter litre';}
+   else if(has('nusu','half','½')){key='oilhalf';size='half a litre';}
+   else if(has('lita moja','one litre','1 litre','litre','liter')){key='oillitre';size='one litre';}
+   else {speak('Mafuta ya kupikia ni size gani: robo, nusu, ama lita moja?');return;}
+   const p=prices[key];
+   speak(p ? `Cooking oil, ${size}, is ${p} Kenyan shillings. Mafuta ya kupikia ${size} ni shilingi ${p}.` : `The price for ${size} cooking oil has not been entered yet.`);
+   return;
+ }
+ const items=[
+  {names:['sukari','sugar'],key:'sugar',en:'Sugar',sw:'Sukari'},
+  {names:['mchele','rice'],key:'rice',en:'Rice',sw:'Mchele'},
+  {names:['unga','flour','unga wa ngano','unga wa mahindi'],key:'flour',en:'Flour',sw:'Unga'},
+  {names:['chumvi','salt'],key:'salt',en:'Salt',sw:'Chumvi'},
+  {names:['sabuni','soap'],key:'soap',en:'Soap',sw:'Sabuni'}
+ ];
+ const item=items.find(x=>x.names.some(n=>t.includes(n)));
+ if(item){
+  const p=prices[item.key];
+  if(!p){speak(`The price of ${item.en} has not been entered yet. Bei ya ${item.sw} bado haijawekwa.`);return;}
+  speak(`${item.en} is ${p} Kenyan shillings. ${item.sw} ni shilingi ${p}.`);
+  return;
+ }
+ speak('Sorry, I did not catch the product. Tafadhali rudia jina la bidhaa.');
+}
+function stopListening(){
+ active=false;
+ if(recognition){try{recognition.onend=null;recognition.stop();}catch(e){} recognition=null;}
+ $('status').textContent='● Paused';
+}
+function startListening(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){speak('Speech recognition is not supported in this browser. Try Chrome on Android.');return;}
+ if(active)return;
+ active=true;
+ $('status').textContent='● Listening — keep this page open';
+ function make(){
+  if(!active)return;
+  recognition=new SR();
+  recognition.lang=$('language').value;
+  recognition.continuous=false;
+  recognition.interimResults=false;
+  recognition.maxAlternatives=1;
+  recognition.onresult=e=>{
+   const heard=e.results[0][0].transcript;
+   $('heard').textContent=heard;
+   priceReply(heard);
+  };
+  recognition.onerror=e=>{
+   if(e.error==='not-allowed'){stopListening();$('status').textContent='Microphone permission is needed.';}
+  };
+  recognition.onend=()=>{
+   recognition=null;
+   if(active) setTimeout(make,450);
+  };
+  try{recognition.start();}catch(e){if(active)setTimeout(make,1000);}
+ }
+ make();
+}
+$('start').onclick=startListening;
+$('stop').onclick=stopListening;
+$('save').onclick=()=>{loadPrices();speak('Price list updated. Orodha ya bei imesasishwa.');};
+$('language').onchange=()=>{if(active){stopListening();startListening();}};
+loadPrices();
+</script>
+</body>
+</html>
